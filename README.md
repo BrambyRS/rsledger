@@ -24,8 +24,8 @@ cargo build --release
 ## Usage
 
 ```bash
-# Set up default journal location
-rsledger config -f ~/journals -j main.journal
+# Set up default journal location and write journal
+rsledger config -f ~/journals -j 2027.journal --parse-journal main.journal
 
 # Create a new journal
 rsledger new
@@ -71,6 +71,7 @@ Stored at `~/.config/rsledger/config.toml`:
 ```toml
 default_journal_folder = "/path/to/journals"
 default_journal = "main.journal"
+default_parse_journal = "main.journal"
 default_stock_prices_journal = "prices.journal"
 default_exchange_rates_journal = "exchange_rates.journal"
 ```

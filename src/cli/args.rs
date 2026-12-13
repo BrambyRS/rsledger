@@ -83,6 +83,12 @@ pub enum Command {
         config_journal: Option<String>,
 
         #[arg(
+            long = "parse-journal",
+            help = "File name of journal file in default folder to parse for existing entries during import deduplication."
+        )]
+        config_parse_journal: Option<String>,
+
+        #[arg(
             short = 's',
             long = "stock-prices-journal",
             help = "File name of journal file in default folder to use for stock prices."
@@ -126,14 +132,32 @@ mod tests {
                 view,
                 config_folder,
                 config_journal,
+                config_parse_journal,
                 config_stock_prices_journal,
                 config_exchange_rates_journal,
             } => {
                 assert!(!view);
                 assert_eq!(config_folder, None);
                 assert_eq!(config_journal, Some("new.journal".to_string()));
+                assert_eq!(config_parse_journal, None);
                 assert_eq!(config_stock_prices_journal, None);
                 assert_eq!(config_exchange_rates_journal, None);
+            }
+            _ => panic!("expected config command"),
+        }
+    }
+
+    #[test]
+    fn config_accepts_parse_journal_option() {
+        let args = Args::try_parse_from(["rsledger", "config", "--parse-journal", "main.journal"])
+            .unwrap();
+
+        match args.command {
+            Command::Config {
+                config_parse_journal,
+                ..
+            } => {
+                assert_eq!(config_parse_journal, Some("main.journal".to_string()));
             }
             _ => panic!("expected config command"),
         }

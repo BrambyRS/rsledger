@@ -36,9 +36,30 @@ pub(crate) trait EntryImporter<T: Display + Hash> {
 ///
 /// Set `accept_partial_matches` to `true` (the CLI `-y` flag) to auto-confirm all
 /// partial-match queries without prompting.
+#[cfg(test)]
 pub(crate) fn import_entries(
     candidates: Vec<ImportCandidate<crate::journal::transaction::Transaction>>,
-    journal_file: &mut crate::journal::JournalFile,
+    write_journal_file: &mut crate::journal::JournalFile,
+    accept_partial_matches: bool,
+    reader: &mut impl std::io::BufRead,
+    writer: &mut impl std::io::Write,
+) -> crate::Result<()> {
+    let mut parse_journal_file =
+        crate::journal::JournalFile::new(write_journal_file.path().clone());
+    return import_entries_with_dedup_source(
+        candidates,
+        &mut parse_journal_file,
+        write_journal_file,
+        accept_partial_matches,
+        reader,
+        writer,
+    );
+}
+
+pub(crate) fn import_entries_with_dedup_source(
+    candidates: Vec<ImportCandidate<crate::journal::transaction::Transaction>>,
+    parse_journal_file: &mut crate::journal::JournalFile,
+    write_journal_file: &mut crate::journal::JournalFile,
     accept_partial_matches: bool,
     reader: &mut impl std::io::BufRead,
     writer: &mut impl std::io::Write,
@@ -46,7 +67,7 @@ pub(crate) fn import_entries(
     use crate::journal::transaction::Transaction;
     use crate::journal::transaction::posting::Posting;
 
-    let journal = journal_file.load()?;
+    let journal = parse_journal_file.load()?;
 
     // Build a lookup of existing transactions keyed by their functional hash
     // (date + postings, excluding description) and partial hash (date + first posting).
@@ -67,7 +88,7 @@ pub(crate) fn import_entries(
                 if existing.iter().any(|(fh, _, _)| *fh == t.functional_hash()) {
                     continue;
                 }
-                journal_file.append_transaction(&t)?;
+                write_journal_file.append_transaction(&t)?;
             }
 
             ImportCandidate::Unclassified(u) => {
@@ -122,24 +143,39 @@ pub(crate) fn import_entries(
                         u.description().clone(),
                         vec![u.postings()[0].clone(), second_posting],
                     );
-                    journal_file.append_transaction(&classified)?;
+                    write_journal_file.append_transaction(&classified)?;
                 }
             }
         }
     }
 
-    Ok(())
+    return Ok(());
 }
 
 /// Imports price directive candidates into a journal, deduplicating against existing prices.
+#[cfg(test)]
 pub(crate) fn import_price_entries(
     candidates: Vec<ImportCandidate<crate::journal::price::PriceDirective>>,
-    journal_file: &mut crate::journal::JournalFile,
+    write_journal_file: &mut crate::journal::JournalFile,
+) -> crate::Result<()> {
+    let mut parse_journal_file =
+        crate::journal::JournalFile::new(write_journal_file.path().clone());
+    return import_price_entries_with_dedup_source(
+        candidates,
+        &mut parse_journal_file,
+        write_journal_file,
+    );
+}
+
+pub(crate) fn import_price_entries_with_dedup_source(
+    candidates: Vec<ImportCandidate<crate::journal::price::PriceDirective>>,
+    parse_journal_file: &mut crate::journal::JournalFile,
+    write_journal_file: &mut crate::journal::JournalFile,
 ) -> crate::Result<()> {
     use crate::journal::price::PriceDirective;
     use std::collections::HashSet;
 
-    let journal = journal_file.load()?;
+    let journal = parse_journal_file.load()?;
     let existing: HashSet<u64> = journal.prices.iter().map(|(_, p)| p.price_hash()).collect();
 
     for candidate in candidates {
@@ -149,7 +185,7 @@ pub(crate) fn import_price_entries(
         if existing.contains(&price.price_hash()) {
             continue;
         }
-        journal_file.add_entry(&price)?;
+        write_journal_file.add_entry(&price)?;
     }
 
     return Ok(());
@@ -528,6 +564,39 @@ mod tests {
         );
     }
 
+    #[test]
+    fn import_entries_can_deduplicate_against_separate_parse_journal() {
+        let existing_tx = Transaction::new(
+            NaiveDate::from_ymd_opt(2026, 3, 21).unwrap(),
+            "GROCERY STORE BRACKLEY".to_string(),
+            vec![
+                Posting::new(
+                    Account::from_str("assets:bank:hsbc").unwrap(),
+                    Some(CommodityValue::from_str("-25 GBP").unwrap()),
+                ),
+                Posting::new(Account::from_str("expenses:food:groceries").unwrap(), None),
+            ],
+        );
+        let parse_journal = TempJournal::new_with_transaction(&existing_tx);
+        let write_journal = TempJournal::new_empty();
+
+        import_entries_with_dedup_source(
+            vec![ImportCandidate::Classified(existing_tx)],
+            &mut parse_journal.journal_file(),
+            &mut write_journal.journal_file(),
+            false,
+            &mut Cursor::new(b""),
+            &mut Vec::new(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            write_journal.transaction_count(),
+            0,
+            "transaction should be skipped when already present in parse journal"
+        );
+    }
+
     /// End-to-end: re-importing with a different description for the unclassified entry
     /// must still fire the partial-match check and leave the journal unchanged when confirmed.
     #[test]
@@ -600,6 +669,47 @@ mod tests {
         assert_eq!(
             price_count, 1,
             "importing the same price twice should add it only once"
+        );
+    }
+
+    #[test]
+    fn import_price_entries_can_deduplicate_against_separate_parse_journal() {
+        use crate::journal::commodity_value::commodity::Commodity;
+        use crate::journal::price::PriceDirective;
+
+        let parse_journal = TempJournal::new_empty();
+        let write_journal = TempJournal::new_empty();
+        let candidate = ImportCandidate::Classified(PriceDirective {
+            date: NaiveDate::from_ymd_opt(2026, 3, 19).unwrap(),
+            commodity: Commodity {
+                name: "Ericsson B".to_string(),
+            },
+            value: CommodityValue::from_str("96.33125 SEK").unwrap(),
+        });
+
+        import_price_entries(vec![candidate], &mut parse_journal.journal_file()).unwrap();
+
+        let candidate = ImportCandidate::Classified(PriceDirective {
+            date: NaiveDate::from_ymd_opt(2026, 3, 19).unwrap(),
+            commodity: Commodity {
+                name: "Ericsson B".to_string(),
+            },
+            value: CommodityValue::from_str("96.33125 SEK").unwrap(),
+        });
+        import_price_entries_with_dedup_source(
+            vec![candidate],
+            &mut parse_journal.journal_file(),
+            &mut write_journal.journal_file(),
+        )
+        .unwrap();
+
+        let write_price_count = JournalFile::new(write_journal.0.clone())
+            .load()
+            .map(|j| j.prices.len())
+            .unwrap_or(0);
+        assert_eq!(
+            write_price_count, 0,
+            "price should be skipped when already present in parse journal"
         );
     }
 }

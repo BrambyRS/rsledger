@@ -17,6 +17,40 @@ enum DefaultJournalType {
     Prices,
 }
 
+fn get_parse_journal_file(
+    path_arg: &str,
+    config: &app_config::Config,
+) -> crate::Result<journal::JournalFile> {
+    if !path_arg.is_empty() {
+        return Ok(journal::JournalFile::new(std::path::PathBuf::from(
+            path_arg,
+        )));
+    }
+
+    if config.default_journal_folder.is_empty() {
+        return Err(crate::error::RsledgerError::CliError(
+            "No journal path provided and default journal folder not set in config.".to_string(),
+        ));
+    }
+
+    let parse_journal_name = if config.default_parse_journal.is_empty() {
+        &config.default_journal
+    } else {
+        &config.default_parse_journal
+    };
+
+    if parse_journal_name.is_empty() {
+        return Err(crate::error::RsledgerError::CliError(
+            "No parse journal path provided and no default parse/default journal set in config."
+                .to_string(),
+        ));
+    }
+
+    return Ok(journal::JournalFile::new(
+        std::path::Path::new(&config.default_journal_folder).join(parse_journal_name),
+    ));
+}
+
 fn get_journal_file(
     path_arg: &str,
     config: &app_config::Config,
@@ -128,7 +162,7 @@ pub fn dispatch(
             rule_sheet,
             accept_partial_matches,
         } => {
-            let jf = match get_journal_file(
+            let write_journal_file = match get_journal_file(
                 &args.journal_path,
                 &config,
                 DefaultJournalType::Transactions,
@@ -136,8 +170,13 @@ pub fn dispatch(
                 Ok(jf) => jf,
                 Err(e) => return Err(e),
             };
+            let parse_journal_file = match get_parse_journal_file(&args.journal_path, &config) {
+                Ok(jf) => jf,
+                Err(e) => return Err(e),
+            };
             return import::run_import(
-                jf,
+                write_journal_file,
+                parse_journal_file,
                 &std::path::PathBuf::from(&csv_file),
                 parser,
                 &rule_sheet,
@@ -147,22 +186,32 @@ pub fn dispatch(
             );
         }
         Command::ImportPrices { csv_file } => {
-            let jf = match get_journal_file(&args.journal_path, &config, DefaultJournalType::Prices)
-            {
+            let write_journal_file =
+                match get_journal_file(&args.journal_path, &config, DefaultJournalType::Prices) {
+                    Ok(jf) => jf,
+                    Err(e) => return Err(e),
+                };
+            let parse_journal_file = match get_parse_journal_file(&args.journal_path, &config) {
                 Ok(jf) => jf,
                 Err(e) => return Err(e),
             };
-            return import_prices::run_import_prices(jf, &std::path::PathBuf::from(&csv_file));
+            return import_prices::run_import_prices(
+                write_journal_file,
+                parse_journal_file,
+                &std::path::PathBuf::from(&csv_file),
+            );
         }
         Command::Config {
             view,
             config_folder,
             config_journal,
+            config_parse_journal,
             config_stock_prices_journal,
             config_exchange_rates_journal,
         } => {
             let changes_requested = config_folder.is_some()
                 || config_journal.is_some()
+                || config_parse_journal.is_some()
                 || config_stock_prices_journal.is_some()
                 || config_exchange_rates_journal.is_some();
 
@@ -170,6 +219,7 @@ pub fn dispatch(
                 config::run_config(
                     config_folder,
                     config_journal,
+                    config_parse_journal,
                     config_stock_prices_journal,
                     config_exchange_rates_journal,
                     &mut config,
