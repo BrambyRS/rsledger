@@ -12,14 +12,17 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn load() -> Self {
-        //
+    pub fn path() -> PathBuf {
         let config_dir: PathBuf = match dirs::config_dir() {
             Some(dir) => dir,
             None => panic!("Could not determine config directory."),
         };
 
-        let config_file = config_dir.join("rsledger").join("config.toml");
+        return config_dir.join("rsledger").join("config.toml");
+    }
+
+    pub fn load() -> Self {
+        let config_file = Self::path();
 
         if config_file.exists() {
             let config_str: String =
@@ -37,12 +40,7 @@ impl Config {
     }
 
     pub fn save(&self) {
-        let config_dir: PathBuf = match dirs::config_dir() {
-            Some(dir) => dir,
-            None => panic!("Could not determine config directory."),
-        };
-
-        let config_file = config_dir.join("rsledger").join("config.toml");
+        let config_file = Self::path();
 
         // Create the directory if it doesn't exist
         if let Some(parent) = config_file.parent() {
@@ -73,17 +71,17 @@ impl Config {
 }
 
 pub fn edit_config(
-    config_folder: String,
-    config_journal: String,
-    config_stock_prices_journal: String,
-    config_exchange_rates_journal: String,
+    config_folder: Option<String>,
+    config_journal: Option<String>,
+    config_stock_prices_journal: Option<String>,
+    config_exchange_rates_journal: Option<String>,
     config: &mut Config,
 ) -> crate::Result<()> {
     // Check that at least one of the config options is provided
-    if config_folder.len() == 0
-        && config_journal.len() == 0
-        && config_stock_prices_journal.len() == 0
-        && config_exchange_rates_journal.len() == 0
+    if config_folder.is_none()
+        && config_journal.is_none()
+        && config_stock_prices_journal.is_none()
+        && config_exchange_rates_journal.is_none()
     {
         return Err(crate::error::RsledgerError::IoError(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -91,20 +89,20 @@ pub fn edit_config(
         )));
     }
 
-    if config_folder.len() > 0 {
-        config.set_default_journal_folder(config_folder.clone());
+    if let Some(folder) = config_folder {
+        config.set_default_journal_folder(folder);
     }
 
-    if config_journal.len() > 0 {
-        config.set_default_journal(config_journal.clone());
+    if let Some(journal) = config_journal {
+        config.set_default_journal(journal);
     }
 
-    if config_stock_prices_journal.len() > 0 {
-        config.set_default_stock_prices_journal(config_stock_prices_journal.clone());
+    if let Some(journal) = config_stock_prices_journal {
+        config.set_default_stock_prices_journal(journal);
     }
 
-    if config_exchange_rates_journal.len() > 0 {
-        config.set_default_exchange_rates_journal(config_exchange_rates_journal.clone());
+    if let Some(journal) = config_exchange_rates_journal {
+        config.set_default_exchange_rates_journal(journal);
     }
 
     Ok(())

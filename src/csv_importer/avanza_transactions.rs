@@ -70,17 +70,18 @@ impl AvanzaImporter {
     /// produces 14 columns rather than the expected 13. Returns an error on the
     /// first row that cannot be parsed.
     fn read_rows(&self, csv_path: &PathBuf) -> crate::Result<Vec<AvanzaRow>> {
+        let csv_file = std::fs::File::open(csv_path).map_err(|source| {
+            crate::error::RsledgerError::PathIoError {
+                operation: "open CSV file",
+                path: csv_path.clone(),
+                source,
+            }
+        })?;
         let mut reader = csv::ReaderBuilder::new()
             .has_headers(true)
             .delimiter(b';')
             .flexible(true)
-            .from_path(csv_path)
-            .map_err(|e| {
-                crate::error::RsledgerError::IoError(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    e.to_string(),
-                ))
-            })?;
+            .from_reader(csv_file);
 
         let mut rows: Vec<AvanzaRow> = Vec::new();
 

@@ -36,20 +36,33 @@ impl JournalFile {
             if let Some(parent) = self.path.parent() {
                 match std::fs::create_dir_all(parent) {
                     Ok(_) => (),
-                    Err(e) => return Err(crate::error::RsledgerError::IoError(e)),
+                    Err(e) => {
+                        return Err(crate::error::RsledgerError::PathIoError {
+                            operation: "create journal directory",
+                            path: parent.to_path_buf(),
+                            source: e,
+                        });
+                    }
                 }
             }
 
             match std::fs::File::create(&self.path) {
                 Ok(_) => return Ok(()),
-                Err(e) => return Err(crate::error::RsledgerError::IoError(e)),
+                Err(e) => {
+                    return Err(crate::error::RsledgerError::PathIoError {
+                        operation: "create journal file",
+                        path: self.path.clone(),
+                        source: e,
+                    });
+                }
             }
         }
 
-        return Err(crate::error::RsledgerError::IoError(std::io::Error::new(
-            std::io::ErrorKind::AlreadyExists,
-            format!("Journal file {} already exists.", self.path.display()),
-        )));
+        return Err(crate::error::RsledgerError::PathIoError {
+            operation: "create journal file",
+            path: self.path.clone(),
+            source: std::io::Error::new(std::io::ErrorKind::AlreadyExists, "file already exists"),
+        });
     }
 
     /// Reads the journal file in full and return a `Journal` struct containing the data.
@@ -88,14 +101,24 @@ impl JournalFile {
             match std::fs::OpenOptions::new().append(true).open(&self.path) {
                 Ok(f) => f,
                 Err(e) => {
-                    return Err(crate::error::RsledgerError::IoError(e));
+                    return Err(crate::error::RsledgerError::PathIoError {
+                        operation: "open journal for writing",
+                        path: self.path.clone(),
+                        source: e,
+                    });
                 }
             };
 
         // Write the entry to file using its implemented Display trait
         match writeln!(file, "{entry}") {
             Ok(_) => return Ok(()),
-            Err(e) => return Err(crate::error::RsledgerError::IoError(e)),
+            Err(e) => {
+                return Err(crate::error::RsledgerError::PathIoError {
+                    operation: "write journal entry",
+                    path: self.path.clone(),
+                    source: e,
+                });
+            }
         };
     }
 
@@ -109,11 +132,22 @@ impl JournalFile {
     ) -> crate::Result<()> {
         let mut file = std::fs::OpenOptions::new()
             .append(true)
-            .open(&self.path)?;
+            .open(&self.path)
+            .map_err(|source| crate::error::RsledgerError::PathIoError {
+                operation: "open journal for writing",
+                path: self.path.clone(),
+                source,
+            })?;
         // Transaction's Display does not include a trailing newline on the last posting,
         // so writeln! supplies one; the extra \n in the format string adds the blank
         // line separator that the journal parser requires between entries.
-        writeln!(file, "{transaction}\n")?;
+        writeln!(file, "{transaction}\n").map_err(|source| {
+            crate::error::RsledgerError::PathIoError {
+                operation: "write journal transaction",
+                path: self.path.clone(),
+                source,
+            }
+        })?;
         Ok(())
     }
 
@@ -175,7 +209,13 @@ fn read_journal_file(
     // Read the lines of the journal file
     let file_content: String = match std::fs::read_to_string(journal_file) {
         Ok(content) => content,
-        Err(e) => return Err(crate::error::RsledgerError::IoError(e)),
+        Err(e) => {
+            return Err(crate::error::RsledgerError::PathIoError {
+                operation: "read journal",
+                path: journal_file.clone(),
+                source: e,
+            });
+        }
     };
     let mut lines = file_content.lines();
 
@@ -218,13 +258,14 @@ fn read_journal_file(
                 } else {
                     // If the relative path doesn't exist, check for an absolute path
                     if !included_file_path.exists() {
-                        return Err(crate::error::RsledgerError::IoError(std::io::Error::new(
-                            std::io::ErrorKind::NotFound,
-                            format!(
-                                "Included journal file {} not found.",
-                                included_file_path.display()
+                        return Err(crate::error::RsledgerError::PathIoError {
+                            operation: "find included journal",
+                            path: included_file_path,
+                            source: std::io::Error::new(
+                                std::io::ErrorKind::NotFound,
+                                "file does not exist",
                             ),
-                        )));
+                        });
                     }
                 }
 

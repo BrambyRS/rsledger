@@ -39,16 +39,17 @@ impl EntryImporter<PriceDirective> for AvanzaPricesImporter {
                 )
             })?;
 
+        let csv_file = std::fs::File::open(&csv_path).map_err(|source| {
+            crate::error::RsledgerError::PathIoError {
+                operation: "open CSV file",
+                path: csv_path.clone(),
+                source,
+            }
+        })?;
         let mut rdr = csv::ReaderBuilder::new()
             .has_headers(true)
             .delimiter(b';')
-            .from_path(&csv_path)
-            .map_err(|e| {
-                crate::error::RsledgerError::ParseError(
-                    "Avanza CSV".to_string(),
-                    format!("Failed to read CSV file '{}': {}", csv_path.display(), e),
-                )
-            })?;
+            .from_reader(csv_file);
 
         let sek = crate::journal::commodity_value::commodity::Commodity {
             name: "SEK".to_string(),

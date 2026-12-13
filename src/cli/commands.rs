@@ -155,23 +155,33 @@ pub fn dispatch(
             return import_prices::run_import_prices(jf, &std::path::PathBuf::from(&csv_file));
         }
         Command::Config {
+            view,
             config_folder,
             config_journal,
             config_stock_prices_journal,
             config_exchange_rates_journal,
         } => {
-            match config::run_config(
-                config_folder,
-                config_journal,
-                config_stock_prices_journal,
-                config_exchange_rates_journal,
-                &mut config,
-            ) {
-                Ok(_) => {}
-                Err(e) => return Err(e),
+            let changes_requested = config_folder.is_some()
+                || config_journal.is_some()
+                || config_stock_prices_journal.is_some()
+                || config_exchange_rates_journal.is_some();
+
+            if changes_requested {
+                config::run_config(
+                    config_folder,
+                    config_journal,
+                    config_stock_prices_journal,
+                    config_exchange_rates_journal,
+                    &mut config,
+                )?;
+                config.save();
+            } else if !view {
+                return Err(crate::error::RsledgerError::CliError(
+                    "Provide at least one config option or use --view.".to_string(),
+                ));
             }
-            config.save();
-            return Ok(());
+
+            return config::display_config(&config, writer);
         }
     }
 }
