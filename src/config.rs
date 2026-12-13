@@ -3,10 +3,12 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use toml;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct Config {
     pub default_journal_folder: String,
     pub default_journal: String,
+    pub default_parse_journal: String,
     pub default_stock_prices_journal: String,
     pub default_exchange_rates_journal: String,
 }
@@ -30,12 +32,7 @@ impl Config {
             return toml::from_str(&config_str).expect("Failed to parse config file.");
         } else {
             // If the config file doesn't exist, return a default config.
-            return Config {
-                default_journal_folder: "".to_string(),
-                default_journal: "".to_string(),
-                default_stock_prices_journal: "".to_string(),
-                default_exchange_rates_journal: "".to_string(),
-            };
+            return Config::default();
         }
     }
 
@@ -61,6 +58,10 @@ impl Config {
         self.default_journal = journal;
     }
 
+    pub fn set_default_parse_journal(&mut self, journal: String) {
+        self.default_parse_journal = journal;
+    }
+
     pub fn set_default_stock_prices_journal(&mut self, journal: String) {
         self.default_stock_prices_journal = journal;
     }
@@ -73,6 +74,7 @@ impl Config {
 pub fn edit_config(
     config_folder: Option<String>,
     config_journal: Option<String>,
+    config_parse_journal: Option<String>,
     config_stock_prices_journal: Option<String>,
     config_exchange_rates_journal: Option<String>,
     config: &mut Config,
@@ -80,6 +82,7 @@ pub fn edit_config(
     // Check that at least one of the config options is provided
     if config_folder.is_none()
         && config_journal.is_none()
+        && config_parse_journal.is_none()
         && config_stock_prices_journal.is_none()
         && config_exchange_rates_journal.is_none()
     {
@@ -97,6 +100,10 @@ pub fn edit_config(
         config.set_default_journal(journal);
     }
 
+    if let Some(journal) = config_parse_journal {
+        config.set_default_parse_journal(journal);
+    }
+
     if let Some(journal) = config_stock_prices_journal {
         config.set_default_stock_prices_journal(journal);
     }
@@ -105,5 +112,5 @@ pub fn edit_config(
         config.set_default_exchange_rates_journal(journal);
     }
 
-    Ok(())
+    return Ok(());
 }

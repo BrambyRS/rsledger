@@ -1,7 +1,9 @@
 use crate::cli::args::ParserOptions;
 use crate::csv_importer::avanza_transactions::AvanzaImporter;
 use crate::csv_importer::generic_importer::GenericImporter;
-use crate::csv_importer::{EntryImporter, import_entries, import_price_entries};
+use crate::csv_importer::{
+    EntryImporter, import_entries_with_dedup_source, import_price_entries_with_dedup_source,
+};
 use crate::journal;
 use crate::journal::account::Account;
 
@@ -15,7 +17,8 @@ use std::path::PathBuf;
 /// 3. Deduplicates against the existing journal and appends new
 ///    transactions, prompting the user for any unclassified entries.
 pub fn run_import(
-    mut journal_file: journal::JournalFile,
+    mut write_journal_file: journal::JournalFile,
+    mut parse_journal_file: journal::JournalFile,
     csv_file: &PathBuf,
     parser_opt: ParserOptions,
     rule_sheet: &str,
@@ -36,14 +39,19 @@ pub fn run_import(
             let importer = AvanzaImporter::new();
             let tx_candidates = importer.import_csv(csv_file.clone())?;
             let price_candidates = importer.import_csv(csv_file.clone())?;
-            import_entries(
+            import_entries_with_dedup_source(
                 tx_candidates,
-                &mut journal_file,
+                &mut parse_journal_file,
+                &mut write_journal_file,
                 accept_partial_matches,
                 reader,
                 writer,
             )?;
-            import_price_entries(price_candidates, &mut journal_file)
+            return import_price_entries_with_dedup_source(
+                price_candidates,
+                &mut parse_journal_file,
+                &mut write_journal_file,
+            );
         }
 
         // HSBC current account (debit) — UK DD/MM/YYYY comma-delimited format.
@@ -63,13 +71,14 @@ pub fn run_import(
                 '.',
             )?;
             let candidates = importer.import_csv(csv_file.clone())?;
-            import_entries(
+            return import_entries_with_dedup_source(
                 candidates,
-                &mut journal_file,
+                &mut parse_journal_file,
+                &mut write_journal_file,
                 accept_partial_matches,
                 reader,
                 writer,
-            )
+            );
         }
 
         // HSBC credit card — same file format as the debit account.
@@ -89,13 +98,14 @@ pub fn run_import(
                 '.',
             )?;
             let candidates = importer.import_csv(csv_file.clone())?;
-            import_entries(
+            return import_entries_with_dedup_source(
                 candidates,
-                &mut journal_file,
+                &mut parse_journal_file,
+                &mut write_journal_file,
                 accept_partial_matches,
                 reader,
                 writer,
-            )
+            );
         }
 
         // SEB lönekonto (checking) — Swedish semicolon-delimited format.
@@ -115,13 +125,14 @@ pub fn run_import(
                 '.',
             )?;
             let candidates = importer.import_csv(csv_file.clone())?;
-            import_entries(
+            return import_entries_with_dedup_source(
                 candidates,
-                &mut journal_file,
+                &mut parse_journal_file,
+                &mut write_journal_file,
                 accept_partial_matches,
                 reader,
                 writer,
-            )
+            );
         }
 
         // SEB sparkonto (savings) — identical file format to lönekonto.
@@ -141,13 +152,14 @@ pub fn run_import(
                 '.',
             )?;
             let candidates = importer.import_csv(csv_file.clone())?;
-            import_entries(
+            return import_entries_with_dedup_source(
                 candidates,
-                &mut journal_file,
+                &mut parse_journal_file,
+                &mut write_journal_file,
                 accept_partial_matches,
                 reader,
                 writer,
-            )
+            );
         }
 
         // Volksbank — German semicolon-delimited format with comma decimals.
@@ -168,13 +180,14 @@ pub fn run_import(
                 ',',
             )?;
             let candidates = importer.import_csv(csv_file.clone())?;
-            import_entries(
+            return import_entries_with_dedup_source(
                 candidates,
-                &mut journal_file,
+                &mut parse_journal_file,
+                &mut write_journal_file,
                 accept_partial_matches,
                 reader,
                 writer,
-            )
+            );
         }
     }
 }
