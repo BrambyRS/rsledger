@@ -12,14 +12,17 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn load() -> Self {
-        //
+    pub fn path() -> PathBuf {
         let config_dir: PathBuf = match dirs::config_dir() {
             Some(dir) => dir,
             None => panic!("Could not determine config directory."),
         };
 
-        let config_file = config_dir.join("rsledger").join("config.toml");
+        return config_dir.join("rsledger").join("config.toml");
+    }
+
+    pub fn load() -> Self {
+        let config_file = Self::path();
 
         if config_file.exists() {
             let config_str: String =
@@ -37,12 +40,7 @@ impl Config {
     }
 
     pub fn save(&self) {
-        let config_dir: PathBuf = match dirs::config_dir() {
-            Some(dir) => dir,
-            None => panic!("Could not determine config directory."),
-        };
-
-        let config_file = config_dir.join("rsledger").join("config.toml");
+        let config_file = Self::path();
 
         // Create the directory if it doesn't exist
         if let Some(parent) = config_file.parent() {

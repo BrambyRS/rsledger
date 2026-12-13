@@ -62,6 +62,13 @@ pub enum Command {
     },
     Config {
         #[arg(
+            short = 'v',
+            long = "view",
+            help = "Display the config path and current configuration."
+        )]
+        view: bool,
+
+        #[arg(
             short = 'f',
             long = "folder",
             help = "Journal folder to set as default."
@@ -116,11 +123,13 @@ mod tests {
 
         match args.command {
             Command::Config {
+                view,
                 config_folder,
                 config_journal,
                 config_stock_prices_journal,
                 config_exchange_rates_journal,
             } => {
+                assert!(!view);
                 assert_eq!(config_folder, None);
                 assert_eq!(config_journal, Some("new.journal".to_string()));
                 assert_eq!(config_stock_prices_journal, None);
