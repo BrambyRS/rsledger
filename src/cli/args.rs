@@ -64,34 +64,30 @@ pub enum Command {
         #[arg(
             short = 'f',
             long = "folder",
-            default_value = "",
             help = "Journal folder to set as default."
         )]
-        config_folder: String,
+        config_folder: Option<String>,
 
         #[arg(
             short = 'j',
             long = "journal",
-            default_value = "main.journal",
             help = "File name of journal file in default folder to use."
         )]
-        config_journal: String,
+        config_journal: Option<String>,
 
         #[arg(
             short = 's',
             long = "stock-prices-journal",
-            default_value = "stock_prices.journal",
             help = "File name of journal file in default folder to use for stock prices."
         )]
-        config_stock_prices_journal: String,
+        config_stock_prices_journal: Option<String>,
 
         #[arg(
             short = 'e',
             long = "exchange-rates-journal",
-            default_value = "exchange_rates.journal",
             help = "File name of journal file in default folder to use for exchange rates."
         )]
-        config_exchange_rates_journal: String,
+        config_exchange_rates_journal: Option<String>,
     },
 }
 
@@ -108,4 +104,29 @@ pub struct Args {
         help = "Path to the journal file to use."
     )]
     pub journal_path: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_only_marks_explicit_options_as_present() {
+        let args = Args::try_parse_from(["rsledger", "config", "-j", "new.journal"]).unwrap();
+
+        match args.command {
+            Command::Config {
+                config_folder,
+                config_journal,
+                config_stock_prices_journal,
+                config_exchange_rates_journal,
+            } => {
+                assert_eq!(config_folder, None);
+                assert_eq!(config_journal, Some("new.journal".to_string()));
+                assert_eq!(config_stock_prices_journal, None);
+                assert_eq!(config_exchange_rates_journal, None);
+            }
+            _ => panic!("expected config command"),
+        }
+    }
 }
