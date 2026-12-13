@@ -44,7 +44,13 @@ struct RuleSheetFile {
 pub fn read_rule_sheet(path: PathBuf) -> crate::Result<Vec<RegexRule>> {
     let rule_sheet_str = match std::fs::read_to_string(&path) {
         Ok(s) => s,
-        Err(e) => return Err(crate::error::RsledgerError::IoError(e)),
+        Err(e) => {
+            return Err(crate::error::RsledgerError::PathIoError {
+                operation: "read rule sheet",
+                path,
+                source: e,
+            });
+        }
     };
 
     let rules_from_file: Vec<RegexRuleFromFile> =

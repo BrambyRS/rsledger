@@ -114,16 +114,17 @@ impl GenericImporter {
     /// Returns an error on the first row that cannot be parsed, so the caller
     /// receives a precise description of which field failed and why.
     fn read_rows(&self, csv_path: &PathBuf) -> crate::Result<Vec<ProtoTransaction>> {
+        let csv_file = std::fs::File::open(csv_path).map_err(|source| {
+            crate::error::RsledgerError::PathIoError {
+                operation: "open CSV file",
+                path: csv_path.clone(),
+                source,
+            }
+        })?;
         let mut reader = csv::ReaderBuilder::new()
             .has_headers(self.has_headers)
             .delimiter(self.delimiter as u8)
-            .from_path(csv_path)
-            .map_err(|e| {
-                crate::error::RsledgerError::IoError(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    e.to_string(),
-                ))
-            })?;
+            .from_reader(csv_file);
 
         // Determine the minimum number of columns required so underflowing rows can be
         // detected early with a descriptive error rather than an index-out-of-bounds panic.

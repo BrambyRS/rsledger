@@ -15,6 +15,15 @@ pub enum RsledgerError {
     #[error("IO error: {0}")]
     IoError(#[from] std::io::Error),
 
+    /// IO error associated with a specific filesystem path
+    #[error("Could not {operation} '{path}': {source}")]
+    PathIoError {
+        operation: &'static str,
+        path: std::path::PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+
     /// Validation errors
     /// ValidationError(Item, Reason)
     #[error("Validation error in \"{0}\": {1}")]

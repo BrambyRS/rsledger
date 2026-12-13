@@ -19,5 +19,6 @@ fn main() {
         &mut std::io::stdout(),
     ) {
         eprintln!("Error: {}", e);
+        std::process::exit(1);
     }
 }

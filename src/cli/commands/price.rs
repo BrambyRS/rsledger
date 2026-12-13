@@ -11,10 +11,11 @@ pub fn run_price(
     writer: &mut impl Write,
 ) -> crate::Result<()> {
     if !journal_file.path().exists() {
-        return Err(crate::error::RsledgerError::IoError(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("Journal file {} not found.", journal_file.path().display()),
-        )));
+        return Err(crate::error::RsledgerError::PathIoError {
+            operation: "find journal",
+            path: journal_file.path().clone(),
+            source: io::Error::new(io::ErrorKind::NotFound, "file does not exist"),
+        });
     }
 
     match writeln!(
