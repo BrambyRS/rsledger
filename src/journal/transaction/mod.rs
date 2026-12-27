@@ -1,5 +1,6 @@
 pub(crate) mod posting;
 
+use crate::journal::account;
 use crate::journal::commodity_value;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -73,20 +74,56 @@ impl Transaction {
 
     /// Returns `true` if the transaction is balanced.
     ///
-    /// A transaction is considered balanced when either:
+    /// Virtual postings are balanced separately from regular postings:
+    /// - Unbalanced virtual postings `(account)` are excluded from balancing entirely.
+    /// - Balanced virtual postings `[account]` must balance among themselves,
+    ///   independently of the regular postings.
+    ///
+    /// The regular postings and the balanced virtual postings are each considered
+    /// balanced when either:
     /// - Exactly one posting has a `None` amount (auto-balancing entry), or
     /// - All postings have explicit amounts with the same commodity, and their sum is zero
-    /// - A transaction comprising multiple commodities must either:
+    /// - A group comprising multiple commodities must either:
+    ///     - Have the sum for each commodity equal to zero
+    ///     - Have two or more commodities unbalanced, at least one positive and one negative, indicating an exchange is taking place.
+    ///
+    /// Returns `false` if more than one posting in a group has a `None` amount, or if
+    /// any group's commodity postings do not sum to zero.
+    pub fn validate(&self) -> bool {
+        let mut regular_postings: Vec<&posting::Posting> = Vec::new();
+        let mut balanced_virtual_postings: Vec<&posting::Posting> = Vec::new();
+
+        for posting in &self.postings {
+            match posting.account().account_type() {
+                account::AccountType::Regular => regular_postings.push(posting),
+                account::AccountType::BalancedVirtual => {
+                    balanced_virtual_postings.push(posting)
+                }
+                // Unbalanced virtual postings are excluded from balancing.
+                account::AccountType::UnbalancedVirtual => {}
+            }
+        }
+
+        return Self::postings_balanced(&regular_postings)
+            && Self::postings_balanced(&balanced_virtual_postings);
+    }
+
+    /// Returns `true` if a group of postings is balanced on its own.
+    ///
+    /// A group of postings is considered balanced when either:
+    /// - Exactly one posting has a `None` amount (auto-balancing entry), or
+    /// - All postings have explicit amounts with the same commodity, and their sum is zero
+    /// - A group comprising multiple commodities must either:
     ///     - Have the sum for each commodity equal to zero
     ///     - Have two or more commodities unbalanced, at least one positive and one negative, indicating an exchange is taking place.
     ///
     /// Returns `false` if more than one posting has a `None` amount, or if any
     /// commodity's postings do not sum to zero.
-    pub fn validate(&self) -> bool {
+    fn postings_balanced(postings: &[&posting::Posting]) -> bool {
         // If there is a None amount, the transaction is auto balanced
         // More than a single None amount makes the transaction invalid
         let mut none_amount_count: usize = 0;
-        for posting in &self.postings {
+        for posting in postings {
             if posting.amount().is_none() {
                 none_amount_count += 1;
                 if none_amount_count > 1 {
@@ -103,8 +140,8 @@ impl Transaction {
         let mut totals_per_commodity: std::collections::HashMap<
             String,
             commodity_value::fixed_decimal::FixedDecimal,
-        > = std::collections::HashMap::with_capacity(self.postings.len());
-        for posting in &self.postings {
+        > = std::collections::HashMap::with_capacity(postings.len());
+        for posting in postings {
             if let Some(amount) = posting.amount() {
                 let this_commodity: String = amount.commodity().to_string();
                 let this_amount: commodity_value::fixed_decimal::FixedDecimal =
@@ -664,6 +701,224 @@ mod tests {
     }
 
     // -------------------------------------------------------------------------
+    // Validate tests: virtual accounts
+    // -------------------------------------------------------------------------
+
+    #[test]
+    fn test_transaction_display_virtual_postings() {
+        let transaction: Transaction = Transaction::new(
+            chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            "Test Transaction".to_string(),
+            vec![
+                posting::Posting::new(
+                    Account::from_str("assets:bank").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("expenses:food").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("-100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("[assets:virtual]").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("50 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("[assets:virtual:other]").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("-50 SEK").unwrap()),
+                ),
+            ],
+        );
+
+        let expected_display = "2024-01-01 Test Transaction\n\tassets:bank  100 SEK\n\texpenses:food  -100 SEK\n\t[assets:virtual]  50 SEK\n\t[assets:virtual:other]  -50 SEK";
+        assert_eq!(format!("{}", transaction), expected_display);
+    }
+
+    #[test]
+    fn test_transaction_validate_balanced_virtual_postings_balanced() {
+        let transaction: Transaction = Transaction::new(
+            chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            "Test Transaction".to_string(),
+            vec![
+                posting::Posting::new(
+                    Account::from_str("assets:a").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("assets:b").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("-100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("[assets:virtual]").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("50 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("[assets:virtual:other]").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("-50 SEK").unwrap()),
+                ),
+            ],
+        );
+        assert!(transaction.validate());
+    }
+
+    #[test]
+    fn test_transaction_validate_balanced_virtual_postings_unbalanced() {
+        // The balanced virtual postings do not sum to zero among themselves.
+        let transaction: Transaction = Transaction::new(
+            chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            "Test Transaction".to_string(),
+            vec![
+                posting::Posting::new(
+                    Account::from_str("assets:a").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("assets:b").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("-100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("[assets:virtual]").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("50 SEK").unwrap()),
+                ),
+            ],
+        );
+        assert!(!transaction.validate());
+    }
+
+    #[test]
+    fn test_transaction_validate_unbalanced_virtual_postings_are_excluded() {
+        // The unbalanced virtual posting is ignored, so the regular postings
+        // alone determine validity.
+        let transaction: Transaction = Transaction::new(
+            chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            "Test Transaction".to_string(),
+            vec![
+                posting::Posting::new(
+                    Account::from_str("assets:a").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("assets:b").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("-100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("(expenses:food)").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("999 SEK").unwrap()),
+                ),
+            ],
+        );
+        assert!(transaction.validate());
+    }
+
+    #[test]
+    fn test_transaction_validate_unbalanced_virtual_does_not_rescue_unbalanced_regular() {
+        // The unbalanced virtual posting is excluded, so the unbalanced regular
+        // postings still make the transaction invalid.
+        let transaction: Transaction = Transaction::new(
+            chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            "Test Transaction".to_string(),
+            vec![
+                posting::Posting::new(
+                    Account::from_str("assets:a").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("(expenses:food)").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("-100 SEK").unwrap()),
+                ),
+            ],
+        );
+        assert!(!transaction.validate());
+    }
+
+    #[test]
+    fn test_transaction_validate_only_unbalanced_virtual_postings() {
+        // With no regular or balanced virtual postings, there is nothing to balance.
+        let transaction: Transaction = Transaction::new(
+            chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            "Test Transaction".to_string(),
+            vec![
+                posting::Posting::new(
+                    Account::from_str("(assets:a)").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("(assets:b)").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("30 SEK").unwrap()),
+                ),
+            ],
+        );
+        assert!(transaction.validate());
+    }
+
+    #[test]
+    fn test_transaction_validate_balanced_virtual_autobalancing() {
+        // A single None amount within the balanced virtual group auto-balances it.
+        let transaction: Transaction = Transaction::new(
+            chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            "Test Transaction".to_string(),
+            vec![
+                posting::Posting::new(
+                    Account::from_str("assets:a").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("assets:b").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("-100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("[assets:virtual]").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("50 SEK").unwrap()),
+                ),
+                posting::Posting::new(Account::from_str("[assets:virtual:other]").unwrap(), None),
+            ],
+        );
+        assert!(transaction.validate());
+    }
+
+    #[test]
+    fn test_transaction_validate_none_in_each_group_is_valid() {
+        // Each group auto-balances independently of the other.
+        let transaction: Transaction = Transaction::new(
+            chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            "Test Transaction".to_string(),
+            vec![
+                posting::Posting::new(
+                    Account::from_str("assets:a").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("100 SEK").unwrap()),
+                ),
+                posting::Posting::new(Account::from_str("assets:b").unwrap(), None),
+                posting::Posting::new(
+                    Account::from_str("[assets:virtual]").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("50 SEK").unwrap()),
+                ),
+                posting::Posting::new(Account::from_str("[assets:virtual:other]").unwrap(), None),
+            ],
+        );
+        assert!(transaction.validate());
+    }
+
+    #[test]
+    fn test_transaction_validate_two_none_in_balanced_virtual_group_is_invalid() {
+        let transaction: Transaction = Transaction::new(
+            chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            "Test Transaction".to_string(),
+            vec![
+                posting::Posting::new(
+                    Account::from_str("assets:a").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("100 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("assets:b").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("-100 SEK").unwrap()),
+                ),
+                posting::Posting::new(Account::from_str("[assets:virtual]").unwrap(), None),
+                posting::Posting::new(Account::from_str("[assets:virtual:other]").unwrap(), None),
+            ],
+        );
+        assert!(!transaction.validate());
+    }
+
+    // -------------------------------------------------------------------------
     // Hashing tests
     // -------------------------------------------------------------------------
 
@@ -780,6 +1035,39 @@ mod tests {
                 ),
                 posting::Posting::new(
                     Account::from_str("assets:bank").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("-50.00 SEK").unwrap()),
+                ),
+            ],
+        );
+        assert_ne!(t1.functional_hash(), t2.functional_hash());
+    }
+
+    #[test]
+    fn test_transaction_hash_virtual_account_differs_from_regular() {
+        let t1 = Transaction::new(
+            chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            "Test".to_string(),
+            vec![
+                posting::Posting::new(
+                    Account::from_str("assets:bank").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("50.00 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("expenses:food").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("-50.00 SEK").unwrap()),
+                ),
+            ],
+        );
+        let t2 = Transaction::new(
+            chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+            "Test".to_string(),
+            vec![
+                posting::Posting::new(
+                    Account::from_str("[assets:bank]").unwrap(),
+                    Some(commodity_value::CommodityValue::from_str("50.00 SEK").unwrap()),
+                ),
+                posting::Posting::new(
+                    Account::from_str("expenses:food").unwrap(),
                     Some(commodity_value::CommodityValue::from_str("-50.00 SEK").unwrap()),
                 ),
             ],
