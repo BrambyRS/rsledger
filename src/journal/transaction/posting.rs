@@ -114,7 +114,6 @@ impl Posting {
         }
     }
 
-    #[allow(dead_code)]
     /// Account getter function
     pub fn account(&self) -> &account::Account {
         return &self.account;
@@ -169,5 +168,43 @@ mod tests {
         let posting = Posting::from_str(posting_str).unwrap();
         assert_eq!(posting.account().to_string(), "expenses:food and drink");
         assert!(posting.amount().is_none());
+    }
+
+    #[test]
+    fn test_posting_from_str_balanced_virtual_account() {
+        let posting_str = "[assets:virtual]  50 SEK";
+        let posting = Posting::from_str(posting_str).unwrap();
+        assert_eq!(posting.account().to_string(), "[assets:virtual]");
+        assert_eq!(posting.amount().unwrap().to_string(), "50 SEK");
+    }
+
+    #[test]
+    fn test_posting_from_str_unbalanced_virtual_account() {
+        let posting_str = "(expenses:food)  50 SEK";
+        let posting = Posting::from_str(posting_str).unwrap();
+        assert_eq!(posting.account().to_string(), "(expenses:food)");
+        assert_eq!(posting.amount().unwrap().to_string(), "50 SEK");
+    }
+
+    #[test]
+    fn test_posting_from_str_virtual_account_no_amount() {
+        let posting_str = "[assets:virtual]";
+        let posting = Posting::from_str(posting_str).unwrap();
+        assert_eq!(posting.account().to_string(), "[assets:virtual]");
+        assert!(posting.amount().is_none());
+    }
+
+    #[test]
+    fn test_posting_display_virtual_account_roundtrip() {
+        let posting_str = "[assets:virtual]  50 SEK";
+        let posting = Posting::from_str(posting_str).unwrap();
+        assert_eq!(format!("{}", posting), posting_str);
+    }
+
+    #[test]
+    fn test_posting_display_unbalanced_virtual_account_roundtrip() {
+        let posting_str = "(expenses:food)  50 SEK";
+        let posting = Posting::from_str(posting_str).unwrap();
+        assert_eq!(format!("{}", posting), posting_str);
     }
 }
